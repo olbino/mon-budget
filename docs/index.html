@@ -52,6 +52,7 @@
   .stat .h{font-size:11px;color:var(--muted);margin-top:1px;}
   .stat.clickable{cursor:pointer;}
   .stat.clickable .h{color:var(--accent);}
+  #reportLine{display:none;text-align:center;margin:12px 16px 0;font-size:13px;font-weight:600;}
 
   .section{display:flex;align-items:center;gap:10px;margin:22px 20px 0;}
   .section h2{font-size:18px;font-weight:800;margin:0;}
@@ -157,9 +158,11 @@
     <div class="stat">
       <div class="k">Disponible</div>
       <div class="v" id="availVal">0 €</div>
-      <div class="h">salaire − charges</div>
+      <div class="h">report + salaire − charges</div>
     </div>
   </div>
+
+  <div id="reportLine"></div>
 
   <div class="section">
     <h2>Charges fixes</h2>
@@ -314,7 +317,21 @@ var data = monthData();
 // ---------- Calculs ----------
 function totalFixed(){ return data.fixed.reduce(function(s,f){return s+f.amount;},0); }
 function totalPunctual(){ return data.punctual.reduce(function(s,p){return s+p.amount;},0); }
-function available(){ return data.salary - totalFixed(); }
+// Report cumulatif : somme des soldes nets de tous les mois enregistrés précédents.
+function reportInto(key){
+  var sum = 0;
+  Object.keys(store.months).forEach(function(k){
+    if(k < key){
+      var m = store.months[k];
+      var f = m.fixed.reduce(function(s,x){ return s + x.amount; }, 0);
+      var p = m.punctual.reduce(function(s,x){ return s + x.amount; }, 0);
+      sum += (m.salary - f - p);
+    }
+  });
+  return sum;
+}
+function report(){ return reportInto(currentKey); }
+function available(){ return report() + data.salary - totalFixed(); }
 function balance(){ return available() - totalPunctual(); }
 
 // ---------- Rendu ----------
@@ -339,6 +356,16 @@ function render(){
   document.getElementById("availVal").textContent = money(available());
   document.getElementById("fixedTotal").textContent = money(totalFixed());
   document.getElementById("punctualTotal").textContent = money(totalPunctual());
+
+  var rep = report();
+  var reportLine = document.getElementById("reportLine");
+  if(Math.round(rep*100) !== 0){
+    reportLine.textContent = "Report du mois précédent : " + (rep>0?"+":"") + money(rep);
+    reportLine.style.color = (rep<0) ? "#E53935" : "#2E7D5B";
+    reportLine.style.display = "block";
+  } else {
+    reportLine.style.display = "none";
+  }
 
   var paid = data.fixed.filter(function(f){return f.paid;}).length;
   document.getElementById("paidBadge").textContent = paid+" / "+data.fixed.length+" payées";
