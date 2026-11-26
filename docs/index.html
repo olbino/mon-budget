@@ -280,6 +280,24 @@ function loadAll(){
 function saveAll(){ try{ localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
 
 var store = loadAll();
+migrateFixedGids();
+
+// Donne un identifiant de groupe (gid) aux charges fixes existantes, en liant
+// par libellé les charges récurrentes d'un mois à l'autre (migration unique).
+function migrateFixedGids(){
+  var changed = false;
+  var byLabel = {};
+  Object.keys(store.months).sort().forEach(function(k){
+    store.months[k].fixed.forEach(function(f){
+      if(f.inst) return;                 // mensualités : gid déjà présent
+      if(f.gid){ byLabel[f.label] = f.gid; return; }
+      if(!byLabel[f.label]) byLabel[f.label] = uid();
+      f.gid = byLabel[f.label];
+      changed = true;
+    });
+  });
+  if(changed) saveAll();
+}
 
 // ---------- Mois ----------
 function keyOf(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); }
@@ -301,7 +319,7 @@ function carry(key){
     m.salary = base.salary;
     // On ne reporte que les charges normales ; les mensualités sont placées explicitement.
     m.fixed = base.fixed.filter(function(f){ return !f.inst; })
-                        .map(function(f){ return {id:uid(),label:f.label,amount:f.amount,paid:false}; });
+                        .map(function(f){ return {id:uid(), gid:f.gid||uid(), label:f.label, amount:f.amount, paid:false}; });
   }
   return m;
 }
@@ -549,7 +567,7 @@ document.getElementById("addFixed").addEventListener("click", function(){
   openModal({ title:"Nouvelle charge fixe", suggest:false, withDate:false, installment:true,
     onSave:function(lbl,amt,_,inst){
       if(inst){ addInstallments(lbl, amt, inst); }
-      else { data.fixed.push({id:uid(),label:lbl,amount:amt,paid:false}); persist(); render(); }
+      else { data.fixed.push({id:uid(), gid:uid(), label:lbl, amount:amt, paid:false}); persist(); render(); }
     }
   });
 });
@@ -573,13 +591,13 @@ function addInstallments(label, amount, n){
   render();
 }
 // Supprime une série d'échéances à partir du mois courant (mois passés conservés).
-function removeInstallmentSeries(gid){
-  var keys = Object.keys(store.months);
-  keys.forEach(function(key){
+// Supprime une charge (normale ou mensualité) à partir du mois courant ;
+// les mois passés restent intacts.
+function removeFixedSeries(gid){
+  store.months[currentKey] = data;   // s'assurer que le mois courant est pris en compte
+  Object.keys(store.months).forEach(function(key){
     if(key >= currentKey){
-      var md = store.months[key];
-      md.fixed = md.fixed.filter(function(f){ return f.gid !== gid; });
-      store.months[key] = md;
+      store.months[key].fixed = store.months[key].fixed.filter(function(f){ return f.gid !== gid; });
     }
   });
   saveAll();
@@ -603,13 +621,13 @@ function editFixed(f){
   openModal({
     title: isInst ? "Modifier la mensualité" : "Modifier la charge fixe",
     suggest:false, label:f.label, amount:f.amount, withDate:false,
-    deleteMsg: isInst ? "Retirer ce paiement en plusieurs fois (cette échéance et les suivantes) ?" : "Supprimer cette ligne ?",
+    deleteMsg: isInst ? "Retirer ce paiement en plusieurs fois (cette échéance et les suivantes) ?" : "Supprimer cette charge (ce mois-ci et les mois suivants) ?",
     onSave:function(lbl,amt){
       if(isInst && f.gid){ updateInstallmentSeries(f.gid, lbl, amt); }
       else { f.label=lbl; f.amount=amt; persist(); render(); }
     },
     onDelete:function(){
-      if(isInst && f.gid){ removeInstallmentSeries(f.gid); }
+      if(f.gid){ removeFixedSeries(f.gid); }
       else { data.fixed = data.fixed.filter(function(x){return x!==f;}); persist(); render(); }
     }
   });
