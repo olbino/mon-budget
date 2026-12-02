@@ -123,11 +123,11 @@
   .modal h3{margin:0 0 16px;font-size:19px;}
   .field{display:flex;flex-direction:column;margin-bottom:14px;}
   .field label{font-size:13px;color:var(--muted);margin-bottom:5px;}
-  .field input{
+  .field input, .field select{
     font-size:17px;padding:11px 12px;border:1.5px solid #D7DBE0;border-radius:12px;
     background:#fff;color:var(--text);width:100%;
   }
-  .field input:focus{outline:none;border-color:var(--accent);}
+  .field input:focus, .field select:focus{outline:none;border-color:var(--accent);}
   .modal .actions{display:flex;align-items:center;gap:10px;margin-top:8px;}
   .modal .actions .del{margin-right:auto;color:var(--negative);background:none;border:none;font-size:15px;font-weight:600;cursor:pointer;padding:8px;}
   .btn{border:none;border-radius:12px;padding:11px 18px;font-size:15px;font-weight:700;cursor:pointer;}
@@ -234,6 +234,16 @@
           <label for="mInstCount">Nombre de mensualités</label>
           <input id="mInstCount" type="text" inputmode="numeric" placeholder="ex. 4" />
         </div>
+      </div>
+      <div class="field" id="mUsageField" style="display:none">
+        <label for="mUsage">Abonnement — utilisation</label>
+        <select id="mUsage">
+          <option value="">Ce n'est pas un abonnement</option>
+          <option value="souvent">Abonnement — utilisé souvent</option>
+          <option value="parfois">Abonnement — utilisé parfois</option>
+          <option value="rarement">Abonnement — rarement utilisé</option>
+          <option value="jamais">Abonnement — jamais utilisé</option>
+        </select>
       </div>
       <div class="field" id="mDateField">
         <label for="mDate">Date</label>
@@ -363,7 +373,7 @@ function carry(key){
     m.salary = base.salary;
     // On ne reporte que les charges normales ; les mensualités sont placées explicitement.
     m.fixed = base.fixed.filter(function(f){ return !f.inst; })
-                        .map(function(f){ return {id:uid(), gid:f.gid||uid(), label:f.label, amount:f.amount, paid:false}; });
+                        .map(function(f){ return {id:uid(), gid:f.gid||uid(), label:f.label, amount:f.amount, paid:false, usage:f.usage||undefined}; });
   }
   return m;
 }
@@ -505,7 +515,8 @@ var mTitle=document.getElementById("mTitle"), mLabel=document.getElementById("mL
     mErr=document.getElementById("mErr"), mDelete=document.getElementById("mDelete"),
     mSave=document.getElementById("mSave"), mCancel=document.getElementById("mCancel"),
     mInstField=document.getElementById("mInstField"), mInstCheck=document.getElementById("mInstCheck"),
-    mInstCountWrap=document.getElementById("mInstCountWrap"), mInstCount=document.getElementById("mInstCount");
+    mInstCountWrap=document.getElementById("mInstCountWrap"), mInstCount=document.getElementById("mInstCount"),
+    mUsageField=document.getElementById("mUsageField"), mUsage=document.getElementById("mUsage");
 mInstCheck.addEventListener("change", function(){
   mInstCountWrap.style.display = mInstCheck.checked ? "block" : "none";
 });
@@ -561,6 +572,13 @@ function openModal(opts){
   } else {
     mInstField.style.display="none";
   }
+  // abonnement / utilisation (charges fixes)
+  if(opts.showUsage){
+    mUsageField.style.display="flex";
+    mUsage.value = opts.usage || "";
+  } else {
+    mUsageField.style.display="none";
+  }
   // date
   if(opts.withDate){ mDateField.style.display="flex"; mDate.value = opts.date || todayInMonth(); }
   else{ mDateField.style.display="none"; }
@@ -589,7 +607,8 @@ mSave.addEventListener("click", function(){
     if(!(n>=2)){ showErr("Indiquez un nombre de mensualités (2 minimum)."); return; }
     inst = n;
   }
-  if(modalSave) modalSave(lbl, amt, date, inst);
+  var usage = (mUsageField.style.display!=="none") ? (mUsage.value||null) : undefined;
+  if(modalSave) modalSave(lbl, amt, date, inst, usage);
   closeModal();
 });
 mDelete.addEventListener("click", function(){
@@ -608,10 +627,10 @@ document.getElementById("salaryStat").addEventListener("click", function(){
 
 // ---------- Charges fixes ----------
 document.getElementById("addFixed").addEventListener("click", function(){
-  openModal({ title:"Nouvelle charge fixe", suggest:false, withDate:false, installment:true,
-    onSave:function(lbl,amt,_,inst){
-      if(inst){ addInstallments(lbl, amt, inst); }
-      else { data.fixed.push({id:uid(), gid:uid(), label:lbl, amount:amt, paid:false}); persist(); render(); }
+  openModal({ title:"Nouvelle charge fixe", suggest:false, withDate:false, installment:true, showUsage:true,
+    onSave:function(lbl,amt,_,inst,usage){
+      if(inst){ addInstallments(lbl, amt, inst, usage); }
+      else { data.fixed.push({id:uid(), gid:uid(), label:lbl, amount:amt, paid:false, usage:usage||undefined}); persist(); render(); }
     }
   });
 });
@@ -621,13 +640,13 @@ function monthKeyOffset(key, k){
   return keyOf(new Date(yearOf(key), month0(key)+k, 1));
 }
 // Crée une charge en plusieurs fois : une échéance sur ce mois et les suivants.
-function addInstallments(label, amount, n){
+function addInstallments(label, amount, n, usage){
   store.months[currentKey] = data;          // s'assurer que le mois courant est enregistré
   var gid = uid();
   for(var k=0;k<n;k++){
     var key = monthKeyOffset(currentKey, k);
     var md = store.months[key] ? store.months[key] : carry(key);
-    md.fixed.push({id:uid(), label:label, amount:amount, paid:false, inst:n, instIndex:k+1, gid:gid});
+    md.fixed.push({id:uid(), label:label, amount:amount, paid:false, inst:n, instIndex:k+1, gid:gid, usage:usage||undefined});
     store.months[key] = md;
   }
   saveAll();
@@ -660,15 +679,29 @@ function updateInstallmentSeries(gid, label, amount){
   data = store.months[currentKey];
   render();
 }
+// Applique l'utilisation (abonnement) à toute la série, du mois courant aux suivants.
+function setUsageSeries(gid, usage){
+  Object.keys(store.months).forEach(function(key){
+    if(key >= currentKey){
+      store.months[key].fixed.forEach(function(f){
+        if(f.gid===gid){ f.usage = usage || undefined; }
+      });
+    }
+  });
+}
 function editFixed(f){
   var isInst = !!f.inst;
   openModal({
     title: isInst ? "Modifier la mensualité" : "Modifier la charge fixe",
     suggest:false, label:f.label, amount:f.amount, withDate:false,
+    showUsage:true, usage:f.usage,
     deleteMsg: isInst ? "Retirer ce paiement en plusieurs fois (cette échéance et les suivantes) ?" : "Supprimer cette charge (ce mois-ci et les mois suivants) ?",
-    onSave:function(lbl,amt){
+    onSave:function(lbl,amt,_,__,usage){
+      store.months[currentKey] = data;
+      if(f.gid){ setUsageSeries(f.gid, usage); }   // utilisation cohérente sur la série
       if(isInst && f.gid){ updateInstallmentSeries(f.gid, lbl, amt); }
-      else { f.label=lbl; f.amount=amt; persist(); render(); }
+      else { f.label=lbl; f.amount=amt; }
+      saveAll(); data = store.months[currentKey]; render();
     },
     onDelete:function(){
       if(f.gid){ removeFixedSeries(f.gid); }
@@ -841,6 +874,28 @@ function renderStats(){
     } else {
       html += '<div class="snote warn">En moyenne, vous dépassez de <b>'+money(-avgNet)+'</b> par mois (~'+money(-avgNet*12)+' par an). Réduire une charge ci-dessus aiderait.</div>';
     }
+  }
+  html += '</div>';
+
+  // 4bis) Abonnements peu utilisés
+  var USAGE_LABEL = { souvent:"utilisé souvent", parfois:"utilisé parfois", rarement:"rarement utilisé", jamais:"jamais utilisé" };
+  var anyUsage = data.fixed.some(function(f){ return f.usage; });
+  var lowSubs = data.fixed.filter(function(f){ return f.usage==='rarement' || f.usage==='jamais'; })
+                          .sort(function(a,b){ return b.amount - a.amount; });
+  html += '<div class="scard"><h3>Abonnements peu utilisés</h3>';
+  if(!anyUsage){
+    html += '<p class="smut">Astuce : modifiez une charge fixe et indiquez si c\'est un abonnement et à quelle fréquence vous l\'utilisez. Les abonnements rarement ou jamais utilisés apparaîtront ici, avec ce que leur résiliation vous ferait économiser.</p>';
+  } else if(lowSubs.length===0){
+    html += '<p class="smut">Aucun abonnement marqué « rarement » ou « jamais » utilisé. 👍</p>';
+  } else {
+    var maxSub = lowSubs[0].amount, totalSub = 0;
+    lowSubs.forEach(function(f){
+      totalSub += f.amount;
+      html += '<div class="sbar"><div class="lab"><span>'+esc(f.label)+' — '+USAGE_LABEL[f.usage]+'</span>'
+            + '<span class="amt">'+money(f.amount*12)+' /an</span></div>'
+            + '<div class="track2"><span style="width:'+(f.amount/maxSub*100)+'%;background:#E8954A"></span></div></div>';
+    });
+    html += '<div class="snote warn">En résiliant ces abonnements, vous économiseriez jusqu\'à <b>'+money(totalSub*12)+'</b> par an ('+money(totalSub)+' par mois).</div>';
   }
   html += '</div>';
 
