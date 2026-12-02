@@ -54,6 +54,38 @@
   .stat.clickable .h{color:var(--accent);}
   #reportLine{display:none;text-align:center;margin:12px 16px 0;font-size:13px;font-weight:600;}
 
+  /* Statistiques */
+  .topbtns{display:flex;align-items:center;gap:2px;}
+  .statsscreen{position:fixed;inset:0;background:var(--bg);z-index:90;display:none;flex-direction:column;}
+  .statsscreen.open{display:flex;}
+  .statshead{background:linear-gradient(135deg,#144A33,#34A373);color:#fff;
+    padding:calc(env(safe-area-inset-top) + 14px) 16px 16px;display:flex;align-items:center;gap:10px;}
+  .statshead h2{margin:0;font-size:20px;font-weight:800;flex:1;}
+  .statshead button{background:rgba(255,255,255,.18);border:none;color:#fff;font-size:18px;
+    width:36px;height:36px;border-radius:50%;cursor:pointer;}
+  .statsbody{flex:1;overflow-y:auto;padding:16px;-webkit-overflow-scrolling:touch;}
+  .scard{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.05);}
+  .scard h3{margin:0 0 12px;font-size:16px;font-weight:800;}
+  .kpis{display:flex;gap:10px;flex-wrap:wrap;}
+  .kpi{flex:1;min-width:90px;background:var(--bg);border-radius:12px;padding:10px 12px;}
+  .kpi .k{font-size:12px;color:var(--muted);}
+  .kpi .v{font-size:18px;font-weight:800;margin-top:2px;}
+  .sbar{margin:10px 0;}
+  .sbar .lab{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px;}
+  .sbar .lab .amt{font-weight:700;}
+  .track2{height:12px;background:var(--divider);border-radius:6px;overflow:hidden;}
+  .track2 > span{display:block;height:100%;border-radius:6px;}
+  .smut{color:var(--muted);font-size:13px;}
+  .snote{background:#E8F3EE;color:#1B5E42;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px;line-height:1.35;}
+  .snote.warn{background:#FDECEA;color:#B3261E;}
+  .empty2{color:var(--muted);font-size:14px;}
+  .pos{color:var(--positive);} .neg2{color:var(--negative);}
+  .mrow{display:flex;align-items:center;gap:10px;margin:8px 0;}
+  .mrow .mk{width:58px;font-size:12px;color:var(--muted);flex:0 0 auto;}
+  .mrow .mt{flex:1;height:12px;background:var(--divider);border-radius:6px;overflow:hidden;}
+  .mrow .mt > span{display:block;height:100%;background:var(--accent);border-radius:6px;}
+  .mrow .mv{width:86px;text-align:right;font-size:13px;font-weight:700;flex:0 0 auto;}
+
   .section{display:flex;align-items:center;gap:10px;margin:22px 20px 0;}
   .section h2{font-size:18px;font-weight:800;margin:0;}
   .badge{background:#E8F3EE;color:var(--primary);font-size:12px;padding:3px 10px;border-radius:20px;}
@@ -136,7 +168,10 @@
   <div class="header">
     <div class="toprow">
       <span class="appname">Mon Budget</span>
-      <button id="lockBtn" aria-label="Code de sécurité">🔒</button>
+      <span class="topbtns">
+        <button id="statsBtn" aria-label="Statistiques">📊</button>
+        <button id="lockBtn" aria-label="Code de sécurité">🔒</button>
+      </span>
     </div>
     <div class="monthnav">
       <button id="prev" aria-label="Mois précédent">‹</button>
@@ -211,6 +246,15 @@
         <button class="btn save" id="mSave">Enregistrer</button>
       </div>
     </div>
+  </div>
+
+  <!-- Écran Statistiques -->
+  <div class="statsscreen" id="statsScreen">
+    <div class="statshead">
+      <h2>Statistiques</h2>
+      <button id="statsClose" aria-label="Fermer">✕</button>
+    </div>
+    <div class="statsbody" id="statsBody"></div>
   </div>
 
   <!-- Écran de verrouillage -->
@@ -711,6 +755,105 @@ pinRemove.addEventListener("click", async function(){
   if(!(await checkPin(pinCur.value))){ pinShowErr("Code actuel incorrect."); return; }
   removePinCode(); closePinModal();
 });
+
+// ---------- Statistiques ----------
+var statsScreen=document.getElementById("statsScreen"), statsBody=document.getElementById("statsBody");
+document.getElementById("statsBtn").addEventListener("click", function(){ renderStats(); statsScreen.classList.add("open"); });
+document.getElementById("statsClose").addEventListener("click", function(){ statsScreen.classList.remove("open"); });
+
+function esc(s){ return (s||"").replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+function sumF(m){ return m.fixed.reduce(function(s,x){return s+x.amount;},0); }
+function sumP(m){ return m.punctual.reduce(function(s,x){return s+x.amount;},0); }
+function statsMonths(){
+  var m = {}; Object.keys(store.months).forEach(function(k){ m[k]=store.months[k]; });
+  m[currentKey] = data; return m;
+}
+function shortMonth(key){ return MONTHS[month0(key)].slice(0,3) + " " + String(yearOf(key)).slice(2); }
+function kpi(k,v,cls){ return '<div class="kpi"><div class="k">'+k+'</div><div class="v '+(cls||"")+'">'+v+'</div></div>'; }
+function sbar(label,amount,pct,color){
+  return '<div class="sbar"><div class="lab"><span>'+esc(label)+'</span><span class="amt">'+money(amount)+'</span></div>'
+       + '<div class="track2"><span style="width:'+Math.max(2,pct)+'%;background:'+color+'"></span></div></div>';
+}
+
+function renderStats(){
+  var months = statsMonths();
+  var keys = Object.keys(months).sort();
+  var html = "";
+
+  // 1) Ce mois-ci
+  var fx = sumF(data), pc = sumP(data), spent = fx+pc;
+  html += '<div class="scard"><h3>Ce mois-ci — '+esc(MONTHS[month0(currentKey)])+' '+yearOf(currentKey)+'</h3>';
+  html += '<div class="kpis">'+kpi("Dépensé", money(spent))+kpi("Solde", money(balance()), balance()<0?"neg2":"pos")+'</div>';
+  if(spent>0){
+    html += sbar("Charges fixes", fx, fx/spent*100, "#34A373");
+    html += sbar("Dépenses ponctuelles", pc, pc/spent*100, "#E8954A");
+  } else {
+    html += '<p class="empty2" style="margin-top:10px">Aucune dépense ce mois-ci.</p>';
+  }
+  html += '</div>';
+
+  // 2) Dépenses ponctuelles par catégorie (tous les mois)
+  var cats = {};
+  keys.forEach(function(k){ months[k].punctual.forEach(function(p){ cats[p.label]=(cats[p.label]||0)+p.amount; }); });
+  var catArr = Object.keys(cats).map(function(l){ return {label:l, amount:cats[l]}; }).sort(function(a,b){return b.amount-a.amount;});
+  html += '<div class="scard"><h3>Dépenses par catégorie</h3>';
+  if(catArr.length===0){ html += '<p class="empty2">Aucune dépense ponctuelle enregistrée.</p>'; }
+  else {
+    var maxCat = catArr[0].amount, totalCat = catArr.reduce(function(s,c){return s+c.amount;},0);
+    catArr.slice(0,8).forEach(function(c){ html += sbar(c.label, c.amount, c.amount/maxCat*100, "#2E7D5B"); });
+    var top = catArr[0];
+    html += '<div class="snote">Plus gros poste : <b>'+esc(top.label)+'</b> — '+money(top.amount)
+          + ' ('+Math.round(top.amount/totalCat*100)+'% des dépenses ponctuelles). Une piste d\'économie à regarder.</div>';
+  }
+  html += '</div>';
+
+  // 3) Évolution des dépenses (derniers mois)
+  var recent = keys.slice(-12);
+  var spents = recent.map(function(k){ return sumF(months[k])+sumP(months[k]); });
+  var maxSp = Math.max.apply(null, spents.concat([1]));
+  html += '<div class="scard"><h3>Évolution des dépenses</h3>';
+  if(recent.length<=1){ html += '<p class="smut" style="margin-bottom:8px">Cela s\'enrichira au fil des mois.</p>'; }
+  recent.forEach(function(k,i){
+    html += '<div class="mrow"><div class="mk">'+shortMonth(k)+'</div>'
+          + '<div class="mt"><span style="width:'+(spents[i]/maxSp*100)+'%"></span></div>'
+          + '<div class="mv">'+money(spents[i])+'</div></div>';
+  });
+  html += '</div>';
+
+  // 4) Charges fixes & économies possibles
+  html += '<div class="scard"><h3>Charges fixes & économies</h3>';
+  html += '<div class="kpis">'+kpi("Par mois", money(fx))+kpi("Par an", money(fx*12))+'</div>';
+  var fixedSorted = data.fixed.slice().sort(function(a,b){return b.amount-a.amount;});
+  if(fixedSorted.length){
+    var maxF = fixedSorted[0].amount;
+    html += '<p class="smut" style="margin:12px 0 4px">Coût annuel de chaque charge :</p>';
+    fixedSorted.slice(0,10).forEach(function(f){
+      html += '<div class="sbar"><div class="lab"><span>'+esc(f.label)+'</span>'
+            + '<span class="amt">'+money(f.amount*12)+' /an</span></div>'
+            + '<div class="track2"><span style="width:'+(f.amount/maxF*100)+'%;background:#34A373"></span></div></div>';
+    });
+  }
+  var withSal = keys.filter(function(k){ return months[k].salary>0; });
+  if(withSal.length){
+    var avgNet = withSal.reduce(function(s,k){ return s + (months[k].salary - sumF(months[k]) - sumP(months[k])); },0)/withSal.length;
+    if(avgNet>=0){
+      html += '<div class="snote">En moyenne, il vous reste <b>'+money(avgNet)+'</b> par mois → une épargne possible d\'environ <b>'+money(avgNet*12)+'</b> par an.</div>';
+    } else {
+      html += '<div class="snote warn">En moyenne, vous dépassez de <b>'+money(-avgNet)+'</b> par mois (~'+money(-avgNet*12)+' par an). Réduire une charge ci-dessus aiderait.</div>';
+    }
+  }
+  html += '</div>';
+
+  // 5) Moyennes
+  var nb = keys.length;
+  var avgP = nb ? keys.reduce(function(s,k){return s+sumP(months[k]);},0)/nb : 0;
+  var avgF = nb ? keys.reduce(function(s,k){return s+sumF(months[k]);},0)/nb : 0;
+  html += '<div class="scard"><h3>Moyennes</h3><div class="kpis">'
+        + kpi("Mois", String(nb)) + kpi("Charges / mois", money(avgF)) + kpi("Dépenses / mois", money(avgP))
+        + '</div></div>';
+
+  statsBody.innerHTML = html;
+}
 
 // ---------- Service worker (hors ligne) ----------
 if("serviceWorker" in navigator){
