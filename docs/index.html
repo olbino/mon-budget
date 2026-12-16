@@ -66,7 +66,11 @@
   .statsbody{flex:1;overflow-y:auto;padding:16px;-webkit-overflow-scrolling:touch;}
   .scard{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.05);}
   .scard h3{margin:0 0 12px;font-size:16px;font-weight:800;}
-  .ssub{margin:-8px 0 12px;font-size:12px;color:var(--muted);font-weight:600;}
+  .ssub{margin:0 0 12px;font-size:12px;color:var(--muted);font-weight:600;}
+  .seg{display:flex;gap:6px;margin-bottom:10px;}
+  .catpill{flex:1;border:1.5px solid var(--divider);background:#fff;color:var(--muted);
+    border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;}
+  .catpill.on{background:var(--primary);color:#fff;border-color:var(--primary);}
   .kpis{display:flex;gap:10px;flex-wrap:wrap;}
   .kpi{flex:1;min-width:90px;background:var(--bg);border-radius:12px;padding:10px 12px;}
   .kpi .k{font-size:12px;color:var(--muted);}
@@ -795,6 +799,49 @@ var statsScreen=document.getElementById("statsScreen"), statsBody=document.getEl
 document.getElementById("statsBtn").addEventListener("click", function(){ renderStats(); statsScreen.classList.add("open"); });
 document.getElementById("statsClose").addEventListener("click", function(){ statsScreen.classList.remove("open"); });
 
+// Interrupteur « ce mois-ci / tous les mois » des catégories (sans tout re-rendre)
+var catScope = "all";
+statsBody.addEventListener("click", function(e){
+  var btn = e.target.closest ? e.target.closest(".catpill") : null;
+  if(!btn) return;
+  catScope = btn.getAttribute("data-scope");
+  var card = document.getElementById("catCard");
+  if(card) card.innerHTML = catCardHtml();
+});
+
+function catCardHtml(){
+  var months = statsMonths();
+  var keys = Object.keys(months).sort();
+  var scopeKeys = (catScope==="month") ? [currentKey] : keys;
+  var cats = {};
+  scopeKeys.forEach(function(k){ if(months[k]) months[k].punctual.forEach(function(p){ cats[p.label]=(cats[p.label]||0)+p.amount; }); });
+  var catArr = Object.keys(cats).map(function(l){ return {label:l, amount:cats[l]}; }).sort(function(a,b){return b.amount-a.amount;});
+
+  var h = '<h3>Dépenses par catégorie</h3>';
+  h += '<div class="seg">'
+     + '<button class="catpill'+(catScope==="month"?" on":"")+'" data-scope="month">Ce mois-ci</button>'
+     + '<button class="catpill'+(catScope==="all"?" on":"")+'" data-scope="all">Tous les mois</button>'
+     + '</div>';
+  if(catScope==="month"){
+    h += '<p class="ssub">'+monthYear(currentKey)+'</p>';
+  } else {
+    var pk = keys.filter(function(k){ return months[k].punctual.length>0; });
+    var sub = (pk.length===1) ? ("mois de "+monthYear(pk[0]))
+            : (pk.length>1 ? ("cumul sur "+pk.length+" mois · "+monthYear(pk[0])+" → "+monthYear(pk[pk.length-1])) : "");
+    if(sub) h += '<p class="ssub">'+sub+'</p>';
+  }
+  if(catArr.length===0){
+    h += '<p class="empty2">Aucune dépense ponctuelle '+(catScope==="month"?"ce mois-ci":"enregistrée")+'.</p>';
+  } else {
+    var maxCat = catArr[0].amount, totalCat = catArr.reduce(function(s,c){return s+c.amount;},0);
+    catArr.slice(0,8).forEach(function(c){ h += sbar(c.label, c.amount, c.amount/maxCat*100, "#2E7D5B"); });
+    var top = catArr[0];
+    h += '<div class="snote">Plus gros poste : <b>'+esc(top.label)+'</b> — '+money(top.amount)
+       + ' ('+Math.round(top.amount/totalCat*100)+'% des dépenses ponctuelles). Une piste d\'économie à regarder.</div>';
+  }
+  return h;
+}
+
 function esc(s){ return (s||"").replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
 function sumF(m){ return m.fixed.reduce(function(s,x){return s+x.amount;},0); }
 function sumP(m){ return m.punctual.reduce(function(s,x){return s+x.amount;},0); }
@@ -827,25 +874,8 @@ function renderStats(){
   }
   html += '</div>';
 
-  // 2) Dépenses ponctuelles par catégorie (cumul sur plusieurs mois)
-  var cats = {};
-  keys.forEach(function(k){ months[k].punctual.forEach(function(p){ cats[p.label]=(cats[p.label]||0)+p.amount; }); });
-  var catArr = Object.keys(cats).map(function(l){ return {label:l, amount:cats[l]}; }).sort(function(a,b){return b.amount-a.amount;});
-  var pk = keys.filter(function(k){ return months[k].punctual.length>0; });
-  var catSub = "";
-  if(pk.length===1){ catSub = "mois de " + monthYear(pk[0]); }
-  else if(pk.length>1){ catSub = "cumul sur " + pk.length + " mois · " + monthYear(pk[0]) + " → " + monthYear(pk[pk.length-1]); }
-  html += '<div class="scard"><h3>Dépenses par catégorie</h3>';
-  if(catSub){ html += '<p class="ssub">'+catSub+'</p>'; }
-  if(catArr.length===0){ html += '<p class="empty2">Aucune dépense ponctuelle enregistrée.</p>'; }
-  else {
-    var maxCat = catArr[0].amount, totalCat = catArr.reduce(function(s,c){return s+c.amount;},0);
-    catArr.slice(0,8).forEach(function(c){ html += sbar(c.label, c.amount, c.amount/maxCat*100, "#2E7D5B"); });
-    var top = catArr[0];
-    html += '<div class="snote">Plus gros poste : <b>'+esc(top.label)+'</b> — '+money(top.amount)
-          + ' ('+Math.round(top.amount/totalCat*100)+'% des dépenses ponctuelles). Une piste d\'économie à regarder.</div>';
-  }
-  html += '</div>';
+  // 2) Dépenses ponctuelles par catégorie (interrupteur ce mois / tous les mois)
+  html += '<div class="scard" id="catCard">'+catCardHtml()+'</div>';
 
   // 3) Évolution des dépenses (derniers mois)
   var recent = keys.slice(-12);
