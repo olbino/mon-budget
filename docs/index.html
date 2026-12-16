@@ -476,12 +476,11 @@ goalMainEl.addEventListener("click", function(){ openGoalModal(); });
 function renderGoalMain(){
   var goal = store.goal || 0;
   var net = data.salary - totalFixed() - totalPunctual();
-  goalMainEl.style.display = "block";
   if(!goal){
-    goalMainEl.className = "goalmain empty";
-    goalMainEl.innerHTML = "🎯 Définir un objectif d'épargne";
+    goalMainEl.style.display = "none";   // masquée tant qu'aucun objectif n'est fixé
     return;
   }
+  goalMainEl.style.display = "block";
   goalMainEl.className = "goalmain";
   var pct = Math.max(0, Math.min(100, net/goal*100));
   var col = (net>=goal) ? "#2E7D5B" : (net<0 ? "#E53935" : "#E8954A");
