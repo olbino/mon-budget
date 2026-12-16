@@ -117,7 +117,7 @@
   .spacer{height:18px;}
 
   /* Modale */
-  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:50;}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:95;}
   .overlay.open{display:flex;}
   .modal{
     background:#fff;width:100%;max-width:480px;border-radius:22px 22px 0 0;
@@ -802,6 +802,7 @@ document.getElementById("statsClose").addEventListener("click", function(){ stat
 // Interrupteurs (sans tout re-rendre)
 var catScope = "all", repScope = "month", evoScope = "spent";
 statsBody.addEventListener("click", function(e){
+  if(e.target.closest && e.target.closest("#goalSet")){ openGoalModal(); return; }
   var btn = e.target.closest ? e.target.closest("[data-target]") : null;
   if(!btn) return;
   var scope = btn.getAttribute("data-scope"), target = btn.getAttribute("data-target");
@@ -809,6 +810,40 @@ statsBody.addEventListener("click", function(e){
   else if(target==="rep"){ repScope=scope; var r=document.getElementById("repCard"); if(r) r.innerHTML=repCardHtml(); }
   else if(target==="evo"){ evoScope=scope; var v=document.getElementById("evoCard"); if(v) v.innerHTML=evoCardHtml(); }
 });
+
+function openGoalModal(){
+  openModal({
+    title:"Objectif d'épargne mensuel", labelHidden:true, withDate:false,
+    amount: store.goal || null,
+    onSave:function(_, amt){
+      store.goal = (amt>0) ? amt : undefined;
+      saveAll();
+      var g=document.getElementById("goalCard"); if(g) g.innerHTML=goalCardHtml();
+    }
+  });
+}
+function goalCardHtml(){
+  var goal = store.goal || 0;
+  var net = data.salary - sumF(data) - sumP(data);   // épargne du mois courant
+  var h = '<h3>Objectif d\'épargne</h3>';
+  if(!goal){
+    h += '<p class="smut" style="margin-bottom:12px">Fixez un montant à mettre de côté chaque mois pour suivre votre progression.</p>';
+    h += '<button class="catpill on" id="goalSet" style="max-width:240px">Définir un objectif</button>';
+    return h;
+  }
+  h += '<div class="kpis">'+kpi("Objectif / mois", money(goal))+kpi("Épargné ce mois", money(net), net<0?"neg2":"pos")+'</div>';
+  var pct = Math.max(0, Math.min(100, net/goal*100));
+  var col = (net>=goal) ? "#2E7D5B" : (net<0 ? "#E53935" : "#E8954A");
+  h += '<div class="track2" style="margin-top:12px"><span style="width:'+pct+'%;background:'+col+'"></span></div>';
+  if(net>=goal){ h += '<div class="snote">🎉 Objectif atteint ce mois-ci ! Vous avez mis de côté '+money(net)+'.</div>'; }
+  else if(net<0){ h += '<div class="snote warn">Ce mois-ci vous êtes en négatif ('+money(net)+') : pas d\'épargne possible.</div>'; }
+  else { h += '<div class="snote">Il manque <b>'+money(goal-net)+'</b> pour atteindre l\'objectif ce mois-ci.</div>'; }
+  var months = statsMonths(), keys = Object.keys(months), reached=0, counted=0;
+  keys.forEach(function(k){ if(months[k].salary>0){ counted++; if((months[k].salary - sumF(months[k]) - sumP(months[k])) >= goal) reached++; } });
+  if(counted>0){ h += '<p class="smut" style="margin-top:10px">Objectif atteint '+reached+' mois sur '+counted+'.</p>'; }
+  h += '<button class="catpill" id="goalSet" style="max-width:240px;margin-top:10px">Modifier l\'objectif</button>';
+  return h;
+}
 
 // Pastilles d'interrupteur génériques.
 function pills(target, current, options){
@@ -926,6 +961,9 @@ function renderStats(){
   var keys = Object.keys(months).sort();
   var fx = sumF(data);   // charges fixes du mois courant (section « Charges fixes & économies »)
   var html = "";
+
+  // 0) Objectif d'épargne
+  html += '<div class="scard" id="goalCard">'+goalCardHtml()+'</div>';
 
   // 1) Répartition charges / dépenses (interrupteur ce mois / tous les mois)
   html += '<div class="scard" id="repCard">'+repCardHtml()+'</div>';

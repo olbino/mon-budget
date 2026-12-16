@@ -1,4 +1,4 @@
-var CACHE = "mon-budget-v13";
+var CACHE = "mon-budget-v14";
 var ASSETS = ["./","./index.html","./manifest.webmanifest","./icon-180.png","./icon-192.png","./icon-512.png"];
 
 self.addEventListener("install", function(e){
