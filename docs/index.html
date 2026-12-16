@@ -799,15 +799,55 @@ var statsScreen=document.getElementById("statsScreen"), statsBody=document.getEl
 document.getElementById("statsBtn").addEventListener("click", function(){ renderStats(); statsScreen.classList.add("open"); });
 document.getElementById("statsClose").addEventListener("click", function(){ statsScreen.classList.remove("open"); });
 
-// Interrupteur « ce mois-ci / tous les mois » des catégories (sans tout re-rendre)
-var catScope = "all";
+// Interrupteurs « ce mois-ci / tous les mois » (sans tout re-rendre)
+var catScope = "all", repScope = "month";
 statsBody.addEventListener("click", function(e){
-  var btn = e.target.closest ? e.target.closest(".catpill") : null;
+  var btn = e.target.closest ? e.target.closest("[data-target]") : null;
   if(!btn) return;
-  catScope = btn.getAttribute("data-scope");
-  var card = document.getElementById("catCard");
-  if(card) card.innerHTML = catCardHtml();
+  var scope = btn.getAttribute("data-scope"), target = btn.getAttribute("data-target");
+  if(target==="cat"){ catScope=scope; var c=document.getElementById("catCard"); if(c) c.innerHTML=catCardHtml(); }
+  else if(target==="rep"){ repScope=scope; var r=document.getElementById("repCard"); if(r) r.innerHTML=repCardHtml(); }
 });
+
+// Pastilles d'interrupteur réutilisables.
+function pillRow(target, scope){
+  return '<div class="seg">'
+       + '<button class="catpill'+(scope==="month"?" on":"")+'" data-target="'+target+'" data-scope="month">Ce mois-ci</button>'
+       + '<button class="catpill'+(scope==="all"?" on":"")+'" data-target="'+target+'" data-scope="all">Tous les mois</button>'
+       + '</div>';
+}
+function periodSub(keys, months, hasData){
+  var pk = keys.filter(hasData);
+  return (pk.length===1) ? ("mois de "+monthYear(pk[0]))
+       : (pk.length>1 ? ("cumul sur "+pk.length+" mois · "+monthYear(pk[0])+" → "+monthYear(pk[pk.length-1])) : "");
+}
+
+function repCardHtml(){
+  var months = statsMonths();
+  var keys = Object.keys(months).sort();
+  var scopeKeys = (repScope==="month") ? [currentKey] : keys;
+  var fx=0, pc=0;
+  scopeKeys.forEach(function(k){ if(months[k]){ fx+=sumF(months[k]); pc+=sumP(months[k]); } });
+  var spent = fx+pc;
+  var h = '<h3>Répartition des dépenses</h3>';
+  h += pillRow("rep", repScope);
+  if(repScope==="month"){
+    h += '<p class="ssub">'+monthYear(currentKey)+'</p>';
+    h += '<div class="kpis">'+kpi("Dépensé", money(spent))+kpi("Solde", money(balance()), balance()<0?"neg2":"pos")+'</div>';
+  } else {
+    var sub = periodSub(keys, months, function(k){ return (sumF(months[k])+sumP(months[k]))>0; });
+    if(sub) h += '<p class="ssub">'+sub+'</p>';
+    var net = keys.reduce(function(s,k){ return s + (months[k].salary - sumF(months[k]) - sumP(months[k])); },0);
+    h += '<div class="kpis">'+kpi("Dépensé total", money(spent))+kpi("Solde cumulé", money(net), net<0?"neg2":"pos")+'</div>';
+  }
+  if(spent>0){
+    h += sbar("Charges fixes", fx, fx/spent*100, "#34A373");
+    h += sbar("Dépenses ponctuelles", pc, pc/spent*100, "#E8954A");
+  } else {
+    h += '<p class="empty2" style="margin-top:10px">Aucune dépense '+(repScope==="month"?"ce mois-ci":"enregistrée")+'.</p>';
+  }
+  return h;
+}
 
 function catCardHtml(){
   var months = statsMonths();
@@ -818,10 +858,7 @@ function catCardHtml(){
   var catArr = Object.keys(cats).map(function(l){ return {label:l, amount:cats[l]}; }).sort(function(a,b){return b.amount-a.amount;});
 
   var h = '<h3>Dépenses par catégorie</h3>';
-  h += '<div class="seg">'
-     + '<button class="catpill'+(catScope==="month"?" on":"")+'" data-scope="month">Ce mois-ci</button>'
-     + '<button class="catpill'+(catScope==="all"?" on":"")+'" data-scope="all">Tous les mois</button>'
-     + '</div>';
+  h += pillRow("cat", catScope);
   if(catScope==="month"){
     h += '<p class="ssub">'+monthYear(currentKey)+'</p>';
   } else {
@@ -860,19 +897,11 @@ function sbar(label,amount,pct,color){
 function renderStats(){
   var months = statsMonths();
   var keys = Object.keys(months).sort();
+  var fx = sumF(data);   // charges fixes du mois courant (section « Charges fixes & économies »)
   var html = "";
 
-  // 1) Ce mois-ci
-  var fx = sumF(data), pc = sumP(data), spent = fx+pc;
-  html += '<div class="scard"><h3>Ce mois-ci — '+esc(MONTHS[month0(currentKey)])+' '+yearOf(currentKey)+'</h3>';
-  html += '<div class="kpis">'+kpi("Dépensé", money(spent))+kpi("Solde", money(balance()), balance()<0?"neg2":"pos")+'</div>';
-  if(spent>0){
-    html += sbar("Charges fixes", fx, fx/spent*100, "#34A373");
-    html += sbar("Dépenses ponctuelles", pc, pc/spent*100, "#E8954A");
-  } else {
-    html += '<p class="empty2" style="margin-top:10px">Aucune dépense ce mois-ci.</p>';
-  }
-  html += '</div>';
+  // 1) Répartition charges / dépenses (interrupteur ce mois / tous les mois)
+  html += '<div class="scard" id="repCard">'+repCardHtml()+'</div>';
 
   // 2) Dépenses ponctuelles par catégorie (interrupteur ce mois / tous les mois)
   html += '<div class="scard" id="catCard">'+catCardHtml()+'</div>';
