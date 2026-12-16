@@ -799,27 +799,54 @@ var statsScreen=document.getElementById("statsScreen"), statsBody=document.getEl
 document.getElementById("statsBtn").addEventListener("click", function(){ renderStats(); statsScreen.classList.add("open"); });
 document.getElementById("statsClose").addEventListener("click", function(){ statsScreen.classList.remove("open"); });
 
-// Interrupteurs « ce mois-ci / tous les mois » (sans tout re-rendre)
-var catScope = "all", repScope = "month";
+// Interrupteurs (sans tout re-rendre)
+var catScope = "all", repScope = "month", evoScope = "spent";
 statsBody.addEventListener("click", function(e){
   var btn = e.target.closest ? e.target.closest("[data-target]") : null;
   if(!btn) return;
   var scope = btn.getAttribute("data-scope"), target = btn.getAttribute("data-target");
   if(target==="cat"){ catScope=scope; var c=document.getElementById("catCard"); if(c) c.innerHTML=catCardHtml(); }
   else if(target==="rep"){ repScope=scope; var r=document.getElementById("repCard"); if(r) r.innerHTML=repCardHtml(); }
+  else if(target==="evo"){ evoScope=scope; var v=document.getElementById("evoCard"); if(v) v.innerHTML=evoCardHtml(); }
 });
 
-// Pastilles d'interrupteur réutilisables.
+// Pastilles d'interrupteur génériques.
+function pills(target, current, options){
+  return '<div class="seg">' + options.map(function(o){
+    return '<button class="catpill'+(current===o.v?" on":"")+'" data-target="'+target+'" data-scope="'+o.v+'">'+o.label+'</button>';
+  }).join('') + '</div>';
+}
 function pillRow(target, scope){
-  return '<div class="seg">'
-       + '<button class="catpill'+(scope==="month"?" on":"")+'" data-target="'+target+'" data-scope="month">Ce mois-ci</button>'
-       + '<button class="catpill'+(scope==="all"?" on":"")+'" data-target="'+target+'" data-scope="all">Tous les mois</button>'
-       + '</div>';
+  return pills(target, scope, [{v:"month",label:"Ce mois-ci"},{v:"all",label:"Tous les mois"}]);
 }
 function periodSub(keys, months, hasData){
   var pk = keys.filter(hasData);
   return (pk.length===1) ? ("mois de "+monthYear(pk[0]))
        : (pk.length>1 ? ("cumul sur "+pk.length+" mois · "+monthYear(pk[0])+" → "+monthYear(pk[pk.length-1])) : "");
+}
+
+function evoCardHtml(){
+  var months = statsMonths();
+  var keys = Object.keys(months).sort();
+  var recent = keys.slice(-12);
+  var vals = recent.map(function(k){
+    var sp = sumF(months[k]) + sumP(months[k]);
+    return (evoScope==="solde") ? (months[k].salary - sp) : sp;
+  });
+  var maxAbs = Math.max.apply(null, vals.map(function(v){ return Math.abs(v); }).concat([1]));
+  var h = '<h3>Évolution '+(evoScope==="solde"?"du solde":"des dépenses")+'</h3>';
+  h += pills("evo", evoScope, [{v:"spent",label:"Dépenses"},{v:"solde",label:"Solde"}]);
+  if(recent.length<=1){ h += '<p class="smut" style="margin-bottom:8px">Cela s\'enrichira au fil des mois.</p>'; }
+  recent.forEach(function(k,i){
+    var v = vals[i];
+    var neg = (evoScope==="solde" && v<0);
+    var col = neg ? "#E53935" : "#34A373";
+    var cls = (evoScope==="solde") ? (v<0?"neg2":"pos") : "";
+    h += '<div class="mrow"><div class="mk">'+shortMonth(k)+'</div>'
+       + '<div class="mt"><span style="width:'+(Math.abs(v)/maxAbs*100)+'%;background:'+col+'"></span></div>'
+       + '<div class="mv '+cls+'">'+money(v)+'</div></div>';
+  });
+  return h;
 }
 
 function repCardHtml(){
@@ -906,18 +933,8 @@ function renderStats(){
   // 2) Dépenses ponctuelles par catégorie (interrupteur ce mois / tous les mois)
   html += '<div class="scard" id="catCard">'+catCardHtml()+'</div>';
 
-  // 3) Évolution des dépenses (derniers mois)
-  var recent = keys.slice(-12);
-  var spents = recent.map(function(k){ return sumF(months[k])+sumP(months[k]); });
-  var maxSp = Math.max.apply(null, spents.concat([1]));
-  html += '<div class="scard"><h3>Évolution des dépenses</h3>';
-  if(recent.length<=1){ html += '<p class="smut" style="margin-bottom:8px">Cela s\'enrichira au fil des mois.</p>'; }
-  recent.forEach(function(k,i){
-    html += '<div class="mrow"><div class="mk">'+shortMonth(k)+'</div>'
-          + '<div class="mt"><span style="width:'+(spents[i]/maxSp*100)+'%"></span></div>'
-          + '<div class="mv">'+money(spents[i])+'</div></div>';
-  });
-  html += '</div>';
+  // 3) Évolution (interrupteur Dépenses / Solde)
+  html += '<div class="scard" id="evoCard">'+evoCardHtml()+'</div>';
 
   // 4) Charges fixes & économies possibles
   html += '<div class="scard"><h3>Charges fixes & économies</h3>';
