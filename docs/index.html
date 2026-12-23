@@ -36,6 +36,7 @@
   }
   .monthnav button:active{background:rgba(255,255,255,.18);}
   .monthlabel{font-size:18px;font-weight:700;letter-spacing:.3px;}
+  #periodSub{display:none;text-align:center;margin-top:4px;color:rgba(255,255,255,.75);font-size:12px;font-weight:600;}
   .balance-cap{text-align:center;margin-top:12px;color:rgba(255,255,255,.75);font-size:14px;letter-spacing:.5px;}
   .balance{text-align:center;font-size:44px;font-weight:800;margin-top:2px;line-height:1.05;}
   .track{height:12px;background:rgba(255,255,255,.25);border-radius:6px;margin-top:18px;overflow:hidden;}
@@ -182,6 +183,7 @@
     <div class="toprow">
       <span class="appname">Mon Budget</span>
       <span class="topbtns">
+        <button id="cycleBtn" aria-label="Réglage du mois">⚙️</button>
         <button id="statsBtn" aria-label="Statistiques">📊</button>
         <button id="lockBtn" aria-label="Code de sécurité">🔒</button>
       </span>
@@ -191,6 +193,7 @@
       <div class="monthlabel" id="monthLabel">Mois</div>
       <button id="next" aria-label="Mois suivant">›</button>
     </div>
+    <div id="periodSub"></div>
     <div class="balance-cap">Solde restant</div>
     <div class="balance" id="balance">0 €</div>
     <div class="track"><div class="fill" id="fill"></div></div>
@@ -282,6 +285,23 @@
     <div class="statsbody" id="statsBody"></div>
   </div>
 
+  <!-- Réglage du mois budgétaire -->
+  <div class="overlay" id="cycleOverlay">
+    <div class="modal">
+      <h3>Début du mois budgétaire</h3>
+      <p class="smut" style="margin:-4px 0 14px">Jour où commence votre période (ex. votre jour de paie). La période ira de ce jour au même jour du mois suivant. Mettez 1 pour un mois calendaire normal.</p>
+      <div class="field">
+        <label for="cycleDay">Jour du mois (1 à 28)</label>
+        <input id="cycleDay" type="text" inputmode="numeric" maxlength="2" placeholder="ex. 25" />
+      </div>
+      <div class="err" id="cycleErr"></div>
+      <div class="actions">
+        <button class="btn cancel" id="cycleCancel">Annuler</button>
+        <button class="btn save" id="cycleSave">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Écran de verrouillage -->
   <div class="lockscreen" id="lockScreen">
     <div class="euro">€</div>
@@ -327,6 +347,7 @@ var EXPENSE_LABELS = ["Essence","Péage / Tunnel","Courses","Restaurant","Campin
 
 var MONTHS = ["janvier","février","mars","avril","mai","juin","juillet","août",
   "septembre","octobre","novembre","décembre"];
+var MSHORT = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 
 var KEY = "mon-budget";
 var euro = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2});
@@ -373,8 +394,29 @@ function keyOf(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,
 function yearOf(k){ return parseInt(k.slice(0,4),10); }
 function month0(k){ return parseInt(k.slice(5,7),10)-1; }
 
+function startDay(){ var d = store.startDay || 1; return (d>=1 && d<=28) ? d : 1; }
+
+// Clé de la période contenant une date, selon le jour de début du mois budgétaire.
+function periodKeyOf(d){
+  var sd = startDay();
+  var c = new Date(d.getFullYear(), d.getMonth(), 1);
+  if(sd>1 && d.getDate() < sd) c.setMonth(c.getMonth()-1);
+  return keyOf(c);
+}
+// Bornes de la période (Date de début incluse, Date de fin incluse).
+function periodBounds(key){
+  var sd = startDay(), y=yearOf(key), m=month0(key);
+  return { start: new Date(y, m, sd), end: new Date(y, m+1, sd-1) };
+}
+function fmtShort(d){ return d.getDate()+" "+MSHORT[d.getMonth()]+" "+String(d.getFullYear()).slice(2); }
+function periodRangeText(key){
+  if(startDay()<=1) return "";
+  var b = periodBounds(key);
+  return fmtShort(b.start)+" → "+fmtShort(b.end);
+}
+
 var now = new Date();
-var currentKey = keyOf(now);
+var currentKey = periodKeyOf(now);
 
 // Démarrage à vide : chacun saisit ses propres charges.
 
@@ -439,6 +481,8 @@ function animateBalance(target){
 function render(){
   document.getElementById("monthLabel").textContent =
     MONTHS[month0(currentKey)].charAt(0).toUpperCase()+MONTHS[month0(currentKey)].slice(1)+" "+yearOf(currentKey);
+  var ps = document.getElementById("periodSub"), rng = periodRangeText(currentKey);
+  if(rng){ ps.textContent = rng; ps.style.display = "block"; } else { ps.style.display = "none"; }
   document.getElementById("salaryVal").textContent = money(data.salary);
   document.getElementById("availVal").textContent = money(available());
   document.getElementById("fixedTotal").textContent = money(totalFixed());
@@ -583,11 +627,34 @@ mLabel.addEventListener("focus", renderSuggest);
 mLabel.addEventListener("input", renderSuggest);
 mLabel.addEventListener("blur", function(){ setTimeout(hideSuggest, 150); });
 
+function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function todayInMonth(){
   var t = new Date();
-  if(keyOf(t)===currentKey) return keyOf(t)+"-"+String(t.getDate()).padStart(2,"0");
-  return currentKey+"-01";
+  if(periodKeyOf(t)===currentKey) return ymd(t);   // aujourd'hui, s'il est dans la période affichée
+  return ymd(periodBounds(currentKey).start);      // sinon, le début de la période
 }
+
+// ---------- Réglage du mois budgétaire ----------
+var cycleOverlay=document.getElementById("cycleOverlay"), cycleDay=document.getElementById("cycleDay"),
+    cycleErr=document.getElementById("cycleErr");
+document.getElementById("cycleBtn").addEventListener("click", function(){
+  cycleErr.style.display="none";
+  cycleDay.value = String(startDay());
+  cycleOverlay.classList.add("open");
+  setTimeout(function(){ cycleDay.focus(); }, 50);
+});
+document.getElementById("cycleCancel").addEventListener("click", function(){ cycleOverlay.classList.remove("open"); });
+cycleOverlay.addEventListener("click", function(e){ if(e.target===cycleOverlay) cycleOverlay.classList.remove("open"); });
+document.getElementById("cycleSave").addEventListener("click", function(){
+  var d = parseInt((cycleDay.value||"").trim(), 10);
+  if(!(d>=1 && d<=28)){ cycleErr.textContent="Entrez un jour entre 1 et 28."; cycleErr.style.display="block"; return; }
+  store.startDay = (d===1) ? undefined : d;
+  saveAll();
+  currentKey = periodKeyOf(new Date());   // recadrer sur la période courante
+  data = monthData();
+  cycleOverlay.classList.remove("open");
+  render();
+});
 
 var modalSave=null, modalDelete=null, modalDeleteMsg="Supprimer cette ligne ?";
 function openModal(opts){
